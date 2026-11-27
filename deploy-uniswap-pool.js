@@ -1,12 +1,14 @@
 // ============================================================
 // PRODUCTION-GRADE ATOMIC UNISWAP V3 DEPLOYMENT SCRIPT — PSC/WETH
+// Network: Arbitrum One (42161) | Arbitrum Sepolia (421614) | Fork (31337)
+// Custody: Gnosis Safe 2-of-3 Multi-Sig
 // Dual Compatibility: Works seamlessly on both Ethers v5 & Ethers v6
 // ============================================================
 
 const { ethers } = require("hardhat");
 const fs = require("fs");
 const path = require("path");
-const config = require("./uniswap-config");
+const { getUniswapConfig } = require("./uniswap-config");
 
 // ------------------------------------------------------------
 // Ethers v5 / v6 Universal Compatibility Layer
@@ -15,6 +17,9 @@ const isEthersV6 = typeof ethers.parseEther === "function";
 
 const parseEther = (val) =>
     isEthersV6 ? ethers.parseEther(val) : ethers.utils.parseEther(val);
+
+const parseUnits = (val, decimals) =>
+    isEthersV6 ? ethers.parseUnits(val, decimals) : ethers.utils.parseUnits(val, decimals);
 
 const formatEther = (val) =>
     isEthersV6 ? ethers.formatEther(val) : ethers.utils.formatEther(val.toString());
@@ -61,33 +66,42 @@ function sqrtBigInt(value) {
 
 async function main() {
     const [deployer] = await ethers.getSigners();
+    const networkInfo = await ethers.provider.getNetwork();
+    const chainId = Number(networkInfo.chainId);
+    const config = getUniswapConfig(chainId);
+
     console.log("============================================================");
-    console.log("  PRODUCTION PSC/WETH UNISWAP V3 BOOTSTRAPPER (v5/v6 READY)");
+    console.log("  ARBITRUM PSC/WETH UNISWAP V3 BOOTSTRAPPER (SAFE 2-OF-3)");
     console.log("============================================================");
+    console.log(`  Target Network       : ${config.name} (Chain ID: ${chainId})`);
     console.log(`  Detected Ethers SDK  : ${isEthersV6 ? "v6" : "v5"}`);
 
-    // 1. Strict Address Validation & Checksum Normalization
-    if (!config.pool.lpRecipient || !isAddress(config.pool.lpRecipient) || config.pool.lpRecipient === ZeroAddress) {
-        throw new Error("Security Error: Invalid or missing LP_RECIPIENT_LEDGER_ADDRESS!");
+    // 1. Strict Address Validation & Safe 2-of-3 Mainnet Guard
+    if (!config.safeMultiSig || !isAddress(config.safeMultiSig) || config.safeMultiSig === ZeroAddress) {
+        throw new Error("Security Error: Invalid or missing SAFE_MULTISIG_ADDRESS in .env!");
     }
-    if (!config.tokens.PSC || !isAddress(config.tokens.PSC) || config.tokens.PSC === ZeroAddress) {
-        throw new Error("Config Error: Invalid or missing PSC_TOKEN_ADDRESS!");
+    if (!config.pscToken || !isAddress(config.pscToken) || config.pscToken === ZeroAddress) {
+        throw new Error("Config Error: Invalid or missing PSC_TOKEN_ADDRESS in .env!");
     }
-    if (!config.tokens.WETH || !isAddress(config.tokens.WETH) || config.tokens.WETH === ZeroAddress) {
-        throw new Error("Config Error: Invalid or missing WETH_TOKEN_ADDRESS!");
+    if (!config.wethToken || !isAddress(config.wethToken) || config.wethToken === ZeroAddress) {
+        throw new Error("Config Error: Invalid or missing WETH_ADDRESS!");
     }
 
-    const lpRecipient = getAddress(config.pool.lpRecipient);
-    const pscAddress = getAddress(config.tokens.PSC);
-    const wethAddress = getAddress(config.tokens.WETH);
-    const pmAddress = getAddress(config.routers.nonfungiblePositionManager);
-    const factoryAddress = getAddress(config.routers.factory);
+    const safeRecipient = getAddress(config.safeMultiSig);
+    const pscAddress = getAddress(config.pscToken);
+    const wethAddress = getAddress(config.wethToken);
+    const pmAddress = getAddress(config.positionManager);
+    const factoryAddress = getAddress(config.factory);
 
-    console.log(`  Deployer Address     : ${deployer.address}`);
-    console.log(`  LP Recipient (Ledger): ${lpRecipient}`);
+    if (chainId === 42161 && safeRecipient.toLowerCase() === deployer.address.toLowerCase()) {
+        throw new Error("Mainnet Security Abort: SAFE_MULTISIG_ADDRESS must not be the EOA deployer!");
+    }
+
+    console.log(`  Deployer (Gas Only)  : ${deployer.address}`);
+    console.log(`  Safe 2-of-3 Custodian: ${safeRecipient}`);
 
     // 2. Validate Tick Spacing Alignment
-    const fee = Number(config.pool.fee);
+    const fee = Number(config.pool.feeTier);
     const tickSpacing = Number(config.pool.tickSpacing);
     const tickLower = Number(config.pool.tickLower);
     const tickUpper = Number(config.pool.tickUpper);
@@ -99,14 +113,22 @@ async function main() {
         throw new Error(`Config Error: Ticks (${tickLower}, ${tickUpper}) must be exact multiples of tickSpacing (${tickSpacing})!`);
     }
 
-    // 3. Sort Tokens & Calculate Exact Amounts (BigInt Standardized)
+    // 3. Read PSC Decimals, Sort Tokens & Calculate Exact Amounts
+    const ERC20_ABI = [
+        "function decimals() external view returns (uint8)",
+        "function balanceOf(address account) external view returns (uint256)",
+        "function allowance(address owner, address spender) external view returns (uint256)",
+        "function approve(address spender, uint256 amount) external returns (bool)"
+    ];
+    const pscToken = new ethers.Contract(pscAddress, ERC20_ABI, deployer);
+    const pscDecimals = Number(await pscToken.decimals());
+
     const isPscToken0 = pscAddress.toLowerCase() < wethAddress.toLowerCase();
     const token0 = isPscToken0 ? pscAddress : wethAddress;
     const token1 = isPscToken0 ? wethAddress : pscAddress;
 
-    const ethDesired = BigInt(parseEther(config.pool.liquidity.ethAmount).toString()); // 3.0 ETH
-    const pscPerEth = BigInt(config.pool.liquidity.pscPerEth);                         // e.g., 100,000 PSC per 1 ETH
-    const pscDesired = ethDesired * pscPerEth;                                         // Exact 18-decimal raw amount
+    const ethDesired = BigInt(parseEther(config.pool.initialEthLiquidity).toString());
+    const pscDesired = BigInt(parseUnits(config.pool.initialPscLiquidity, pscDecimals).toString());
 
     const amount0Desired = isPscToken0 ? pscDesired : ethDesired;
     const amount1Desired = isPscToken0 ? ethDesired : pscDesired;
@@ -115,30 +137,23 @@ async function main() {
 
     console.log(`  Token0               : ${token0} (${isPscToken0 ? "PSC" : "WETH"})`);
     console.log(`  Token1               : ${token1} (${isPscToken0 ? "WETH" : "PSC"})`);
-    console.log(`  Initial Valuation    : 1 ETH = ${pscPerEth.toString()} PSC`);
-    console.log(`  Target Deposit       : ${formatEther(ethDesired)} ETH + ${formatUnits(pscDesired, 18)} PSC`);
+    console.log(`  Target Deposit       : ${formatEther(ethDesired)} ETH + ${formatUnits(pscDesired, pscDecimals)} PSC`);
     console.log(`  Target sqrtPriceX96  : ${sqrtPriceX96.toString()}`);
 
-    // 4. Pre-flight Balance Checks (ETH + Gas Buffer & PSC Balance)
+    // 4. Pre-flight Balance Checks (ETH + Arbitrum Gas Buffer & PSC Balance)
     const rawEthBalance = await ethers.provider.getBalance(deployer.address);
     const ethBalance = BigInt(rawEthBalance.toString());
-    const minRequiredEth = ethDesired + BigInt(parseEther("0.03").toString());
+    const minRequiredEth = ethDesired + BigInt(parseEther("0.01").toString());
 
     if (ethBalance < minRequiredEth) {
         throw new Error(`Insufficient ETH! Balance: ${formatEther(ethBalance)} ETH, Required: ~${formatEther(minRequiredEth)} ETH`);
     }
 
-    const ERC20_ABI = [
-        "function balanceOf(address account) external view returns (uint256)",
-        "function allowance(address owner, address spender) external view returns (uint256)",
-        "function approve(address spender, uint256 amount) external returns (bool)"
-    ];
-    const pscToken = new ethers.Contract(pscAddress, ERC20_ABI, deployer);
     const rawPscBalance = await pscToken.balanceOf(deployer.address);
     const pscBalance = BigInt(rawPscBalance.toString());
 
     if (pscBalance < pscDesired) {
-        throw new Error(`Insufficient PSC! Balance: ${formatUnits(pscBalance, 18)}, Required: ${formatUnits(pscDesired, 18)}`);
+        throw new Error(`Insufficient PSC! Balance: ${formatUnits(pscBalance, pscDecimals)}, Required: ${formatUnits(pscDesired, pscDecimals)}`);
     }
 
     // 5. Check Existing Pool State on Factory (Prevent Pre-Init Griefing / Price Manipulation)
@@ -179,6 +194,7 @@ async function main() {
         "function mint((address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint256 amount0Desired, uint256 amount1Desired, uint256 amount0Min, uint256 amount1Min, address recipient, uint256 deadline)) external payable returns (uint256 tokenId, uint128 liquidity, uint256 amount0, uint256 amount1)",
         "function refundETH() external payable",
         "function multicall(bytes[] data) external payable returns (bytes[] results)",
+        "function ownerOf(uint256 tokenId) external view returns (address)",
         "event IncreaseLiquidity(uint256 indexed tokenId, uint128 liquidity, uint256 amount0, uint256 amount1)"
     ];
 
@@ -186,7 +202,7 @@ async function main() {
     const poolInterface = createInterface(PositionManagerABI);
 
     const latestBlock = await ethers.provider.getBlock("latest");
-    const deadline = Number(latestBlock.timestamp) + 1200; // 20 minutes buffer
+    const deadline = Number(latestBlock.timestamp) + Number(config.pool.deadlineSeconds || 1200);
 
     // 10,000 BPS Slippage Calculation
     const slippageBps = BigInt(config.pool.slippageBps);
@@ -210,7 +226,7 @@ async function main() {
         amount1Desired: amount1Desired.toString(),
         amount0Min: amount0Min.toString(),
         amount1Min: amount1Min.toString(),
-        recipient: lpRecipient,
+        recipient: safeRecipient,
         deadline
     };
 
@@ -248,7 +264,7 @@ async function main() {
     console.log(`  Transaction Submitted: ${tx.hash}`);
     const receipt = await tx.wait();
 
-    // 10. Parse Exact Mint Details from IncreaseLiquidity Event
+    // 10. Parse Exact Mint Details & Verify On-Chain Safe 2-of-3 Custody
     let mintedTokenId = simMintDecoded.tokenId.toString();
     let mintedLiquidity = simMintDecoded.liquidity.toString();
     let actualAmount0 = BigInt(simMintDecoded.amount0.toString());
@@ -273,23 +289,29 @@ async function main() {
         }
     }
 
+    const verifiedOwner = await pmContract.ownerOf(mintedTokenId);
+    if (verifiedOwner.toLowerCase() !== safeRecipient.toLowerCase()) {
+        throw new Error(`Custody Verification Failed! Expected ${safeRecipient}, got ${verifiedOwner}`);
+    }
+
     const actualPscLocked = isPscToken0 ? actualAmount0 : actualAmount1;
     const actualEthLocked = isPscToken0 ? actualAmount1 : actualAmount0;
 
     console.log(`  Confirmed in Block   : ${receipt.blockNumber}`);
+    console.log(`  Explorer URL         : ${config.explorerUrl}/tx/${tx.hash}`);
     console.log(`  LP NFT Token ID      : ${mintedTokenId}`);
-    console.log(`  Actual Locked Assets : ${formatEther(actualEthLocked)} ETH + ${formatUnits(actualPscLocked, 18)} PSC`);
+    console.log(`  Verified NFT Owner   : ${verifiedOwner} (Safe 2-of-3)`);
+    console.log(`  Actual Locked Assets : ${formatEther(actualEthLocked)} ETH + ${formatUnits(actualPscLocked, pscDecimals)} PSC`);
 
     // 11. Save Structured JSON Audit Report
-    const networkInfo = await ethers.provider.getNetwork();
-    const chainIdStr = (networkInfo.chainId !== undefined ? networkInfo.chainId : "").toString();
-
     const reportData = {
-        network: networkInfo.name || "unknown",
-        chainId: chainIdStr,
+        network: config.name,
+        chainId: chainId.toString(),
+        explorerTxUrl: `${config.explorerUrl}/tx/${tx.hash}`,
         timestamp: new Date().toISOString(),
         deployer: deployer.address,
-        lpRecipientLedger: lpRecipient,
+        safeMultiSigCustodian: safeRecipient,
+        verifiedNftOwner: verifiedOwner,
         transactionHash: tx.hash,
         blockNumber: receipt.blockNumber.toString(),
         gasUsed: receipt.gasUsed.toString(),
@@ -306,7 +328,7 @@ async function main() {
             nftTokenId: mintedTokenId,
             liquidity: mintedLiquidity,
             ethLocked: formatEther(actualEthLocked),
-            pscLocked: formatUnits(actualPscLocked, 18)
+            pscLocked: formatUnits(actualPscLocked, pscDecimals)
         }
     };
 
@@ -315,7 +337,7 @@ async function main() {
         fs.mkdirSync(reportsDir, { recursive: true });
     }
 
-    const reportFilePath = path.join(reportsDir, `uniswap-pool-audit-${receipt.blockNumber}.json`);
+    const reportFilePath = path.join(reportsDir, `uniswap-pool-${config.name}-${receipt.blockNumber}.json`);
     fs.writeFileSync(reportFilePath, JSON.stringify(reportData, null, 2));
     console.log(`  Audit Report Saved   : ${reportFilePath}`);
     console.log("============================================================");
