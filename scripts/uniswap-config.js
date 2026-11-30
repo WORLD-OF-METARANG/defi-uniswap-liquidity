@@ -41,7 +41,7 @@ const CANONICAL_DEPLOYMENTS = {
 
 const POOL_SPEC = {
   pair: "PSC/WETH",
-  pscMaxSupply: "200000000", // 200,000,000 PSC Total Supply (Year-1 unlock: 20,000,000)
+  pscMaxSupply: "200000000", // 200,000,000 PSC Total Supply
   feeTier: Number(process.env.UNISWAP_V3_FEE_TIER || FEE_TIERS.MEDIUM.fee),
   tickSpacing: FEE_TIERS.MEDIUM.tickSpacing,
   tickLower: FEE_TIERS.MEDIUM.tickLower,
@@ -49,13 +49,9 @@ const POOL_SPEC = {
   slippageBps: Number(process.env.SLIPPAGE_BPS || 100), // 100 BPS = 1.00%
   deadlineSeconds: Number(process.env.TX_DEADLINE_SECONDS || 1200), // 20 minutes
   initialEthLiquidity: process.env.INITIAL_ETH_LIQUIDITY || "3.0",
-  initialPscLiquidity: process.env.INITIAL_PSC_LIQUIDITY || "1000000",
+  initialPscLiquidity: process.env.INITIAL_PSC_LIQUIDITY || "4000000", // Locked 2% Year-1 IPO (4,000,000 PSC : 3.0 ETH)
 };
 
-/**
- * Resolves and validates network-specific Uniswap V3 and Safe 2-of-3 custody settings.
- * Supports Arbitrum One (42161), Arbitrum Sepolia (421614), and Hardhat local forks (31337).
- */
 function getUniswapConfig(chainId = 42161) {
   const numericChainId = Number(chainId);
   const resolvedChainId = numericChainId === 31337 ? 42161 : numericChainId;
@@ -75,8 +71,6 @@ function getUniswapConfig(chainId = 42161) {
   const factory = process.env.UNISWAP_V3_FACTORY || deployment.uniswapV3Factory;
   const positionManager =
     process.env.UNISWAP_V3_POSITION_MANAGER || deployment.nonfungiblePositionManager;
-
-  // Strictly Gnosis Safe 2-of-3 Multi-Sig address (legacy Ledger fallback removed)
   const safeMultiSig = process.env.SAFE_MULTISIG_ADDRESS || "";
 
   return {
