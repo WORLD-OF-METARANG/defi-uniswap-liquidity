@@ -1,8 +1,3 @@
-// ============================================================
-// HARDHAT FORK INTEGRATION TEST — PSC/WETH Uniswap V3 Pool
-// Uses getUniswapConfig(chainId) & Verifies Safe 2-of-3 LP NFT Custody
-// ============================================================
-
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { getUniswapConfig } = require("../scripts/uniswap-config");
@@ -24,24 +19,25 @@ function encodePriceSqrt(reserve1, reserve0) {
 }
 
 describe("Uniswap V3 Atomic Bootstrapper & Safe 2-of-3 Custody (Fork Test)", function () {
-  it("Should validate getUniswapConfig(42161) parameters and 200M PSC max supply", function () {
+  it("Should validate Arbitrum One config, 200M PSC cap, and locked 4,000,000 PSC : 3.0 ETH ratio", function () {
     const cfg = getUniswapConfig(42161);
     expect(cfg.name).to.equal("arbitrumOne");
     expect(cfg.wethToken).to.equal("0x82aF49447D8a07e3bd95BD0d56f35241523fBab1");
     expect(cfg.positionManager).to.equal("0xC36442b4a4522E871399CD717aBDD847Ab11FE88");
     expect(cfg.pool.pscMaxSupply).to.equal("200000000");
+    expect(cfg.pool.initialEthLiquidity).to.equal("3.0");
+    expect(cfg.pool.initialPscLiquidity).to.equal("4000000");
     expect(cfg.pool.feeTier).to.equal(3000);
   });
 
-  it("Should atomically initialize PSC/WETH pool, mint liquidity, and transfer LP NFT to Safe 2-of-3", async function () {
+  it("Should atomically initialize PSC/WETH pool, pass 1% slippage guard, and transfer LP NFT to Safe 2-of-3", async function () {
     const network = await ethers.provider.getNetwork();
     const chainId = Number(network.chainId);
     const config = getUniswapConfig(chainId);
 
-    // Skip fork execution gracefully if running on an un-forked local Hardhat node
     const pmCode = await ethers.provider.getCode(config.positionManager);
     if (!pmCode || pmCode === "0x") {
-      console.log("    [Info] NonfungiblePositionManager not found on local network. Run with Arbitrum One fork to execute live pool test.");
+      console.log("    [Info] NonfungiblePositionManager not found locally. Run with Arbitrum One fork for live pool test.");
       this.skip();
     }
 
@@ -51,15 +47,10 @@ describe("Uniswap V3 Atomic Bootstrapper & Safe 2-of-3 Custody (Fork Test)", fun
         ? ethers.getAddress(config.safeMultiSig)
         : safeMockSigner.address;
 
-    // Deploy test PSC token with 200,000,000 total supply if PSC_TOKEN_ADDRESS is not yet live on fork
     let pscAddress = config.pscToken;
     if (!pscAddress || (await ethers.provider.getCode(pscAddress)) === "0x") {
-      const PSDTokenFactory = await ethers.getContractFactory("PSDToken");
-      const mockPsc = await PSDTokenFactory.deploy(
-        deployer.address,
-        deployer.address,
-        ethers.parseUnits("200000000", 18)
-      );
+      const MockPSC = await ethers.getContractFactory("MockPSC");
+      const mockPsc = await MockPSC.deploy(ethers.parseUnits("200000000", 18));
       await mockPsc.waitForDeployment();
       pscAddress = await mockPsc.getAddress();
     }
@@ -74,6 +65,10 @@ describe("Uniswap V3 Atomic Bootstrapper & Safe 2-of-3 Custody (Fork Test)", fun
     const amount0Desired = isPscToken0 ? pscDesired : ethDesired;
     const amount1Desired = isPscToken0 ? ethDesired : pscDesired;
     const sqrtPriceX96 = encodePriceSqrt(amount1Desired, amount0Desired);
+
+    const slippageBps = BigInt(config.pool.slippageBps);
+    const amount0Min = (amount0Desired * (10000n - slippageBps)) / 10000n;
+    const amount1Min = (amount1Desired * (10000n - slippageBps)) / 10000n;
 
     const psc = await ethers.getContractAt(
       ["function approve(address spender, uint256 amount) returns (bool)"],
@@ -112,8 +107,8 @@ describe("Uniswap V3 Atomic Bootstrapper & Safe 2-of-3 Custody (Fork Test)", fun
           tickUpper: config.pool.tickUpper,
           amount0Desired,
           amount1Desired,
-          amount0Min: 0n,
-          amount1Min: 0n,
+          amount0Min,
+          amount1Min,
           recipient: safeRecipient,
           deadline,
         },
@@ -137,7 +132,6 @@ describe("Uniswap V3 Atomic Bootstrapper & Safe 2-of-3 Custody (Fork Test)", fun
     }
 
     expect(tokenId).to.not.equal(null);
-    // Verify LP Position NFT ownership belongs strictly to Safe 2-of-3 recipient
     expect(await nfpm.ownerOf(tokenId)).to.equal(safeRecipient);
   });
 });
