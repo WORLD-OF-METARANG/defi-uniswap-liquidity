@@ -63,8 +63,12 @@ function getUniswapConfig(chainId = 42161) {
     );
   }
 
-  const selectedTier =
-    Object.values(FEE_TIERS).find((t) => t.fee === POOL_SPEC.feeTier) || FEE_TIERS.MEDIUM;
+  const selectedTier = Object.values(FEE_TIERS).find((t) => t.fee === POOL_SPEC.feeTier);
+  if (!selectedTier) {
+    throw new Error(
+      `Unsupported UNISWAP_V3_FEE_TIER: ${POOL_SPEC.feeTier}. Allowed values: 500, 3000, 10000.`
+    );
+  }
 
   const pscToken = process.env.PSC_TOKEN_ADDRESS || "";
   const wethToken = process.env.WETH_ADDRESS || deployment.weth;
