@@ -87,6 +87,10 @@ async function main() {
     const pmAddress = getAddress(config.positionManager);
     const factoryAddress = getAddress(config.factory);
 
+    if (pscAddress.toLowerCase() === wethAddress.toLowerCase()) {
+        throw new Error("Config Error: PSC_TOKEN_ADDRESS and WETH_ADDRESS cannot be identical!");
+    }
+
     if (chainId === 42161) {
         if (safeRecipient.toLowerCase() === deployer.address.toLowerCase()) {
             throw new Error("Mainnet Security Abort: SAFE_MULTISIG_ADDRESS must not be the EOA deployer!");
