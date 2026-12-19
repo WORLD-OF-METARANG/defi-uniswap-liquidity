@@ -1,0 +1,15 @@
+name: گزارش باگ فنی | Technical Bug Report
+description: گزارش خطای فنی در این مخزن (ثبت تسک و فیچر جدید صرفاً در WORLD-OF-METARANG/task-hub مجاز است)
+title: "[BUG] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **قانون حاکمیتی WORLD-OF-METARANG:** تعریف هرگونه تسک یا فیچر جدید منحصراً در مخزن مرکزی `WORLD-OF-METARANG/task-hub` انجام می‌شود.
+  - type: textarea
+    id: summary
+    attributes:
+      label: شرح دقیق باگ و مراحل بازتولید | Bug Description & Reproduction Steps
+    validations:
+      required: true
