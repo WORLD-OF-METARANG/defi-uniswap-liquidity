@@ -1,15 +1,18 @@
 <!-- METARANG-7LANG-HEADER-START -->
-<div dir="ltr" lang="en-US" itemscope itemtype="https://schema.org/SoftwareSourceCode">
+<!-- METARANG-DOC-REV: 2026-12-20T20:34:06Z | 03da81a9265d -->
+<div itemscope itemtype="https://schema.org/SoftwareSourceCode">
   <meta itemprop="name" content="WORLD-OF-METARANG / defi-uniswap-liquidity" />
   <meta itemprop="codeRepository" content="https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity" />
   <meta itemprop="programmingLanguage" content="Node.js / Hardhat (Ethers v5 & v6 dual-compat JS), Solidity ^0.8.20 (`mocks/MockPSC.sol`), Python `unittest` baseline" />
   <meta itemprop="version" content="AUDIT-v2026.12.19-R3" />
   <meta itemprop="inLanguage" content="en-US" />
+</div>
 
 ![Audit Version](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![40-Repo Readiness](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 Operational Flows](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
 **Official Languages (7/7):** [English](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/blob/main/README.md) · [فارسی](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/blob/main/docs/i18n/README.fa.md) · [العربية](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/blob/main/docs/i18n/README.ar.md) · [Русский](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/blob/main/docs/i18n/README.ru.md) · [简体中文](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/blob/main/docs/i18n/README.zh.md) · [Türkçe](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/blob/main/docs/i18n/README.tr.md) · [日本語](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/blob/main/docs/i18n/README.ja.md)
-> **Governance Role (`blockchain-cryptography` · `REPO-035`):** Atomic Uniswap V3 liquidity bootstrapping and Gnosis Safe 2-of-3 LP NFT custody automation suite for **World of MetaRang** (`REPO-035`) on Arbitrum One (`chainId: 42161`) and Arbitrum Sepolia (`421614`). Canonical `scripts/deploy-uniswap-pool.js` & `scripts/uniswap-config.js` target the `PSC/WETH` pair at the `0.30%` fee tier (`tickSpacing: 60`, full range `[-887220, 887220]`) with the locked Year-1 IPO ratio of **`4,000,000 PSC : 3.0 ETH`** (`sqrtPriceX96 = 68613601432514898801242805` when `PSC < WETH`, `91484801910019865068323741258981` when `WETH < PSC`), exact BigInt Q64.96 math, `staticCall` dry-run, and single-tx `multicall([createAndInitializePoolIfNecessary, mint, refundETH])`. Trail of Bits `sharp-edges` & `insecure-defaults` audit uncovered **3 HIGH defects**: (1) `SEC-DEFI-01` — stale divergent root duplicate scripts (`uniswap-config.js` with `1,000,000 PSC : 3 ETH` — 4x mispriced — and `deploy-uniswap-pool.js` missing Safe bytecode guard); (2) `SEC-DEFI-02` — unbounded `SLIPPAGE_BPS` (`10000` zeroes `amount0Min`/`amount1Min`, `0` silently becomes `100`), shallow Safe `getCode` check omitting `getThreshold() >= 2`/`getOwners()`/`ERC721Receiver`, and off-chain pre-init TOCTOU race; (3) `SEC-DEFI-03` — missing `package.json`, `package-lock.json`, and `hardhat.config.js`.
+
+> **Architectural Role (`blockchain-cryptography` · `REPO-035`):** Production-grade automation suite designed to programmatically deploy, initialize, and bootstrap liquidity for the Paradise Supply Chain (PSC) token (200,000,000 Total Supply) against WETH on Uniswap V3 (Arbitrum One)...
 <!-- METARANG-7LANG-HEADER-END -->
 
 # `WORLD-OF-METARANG / defi-uniswap-liquidity` (Arbitrum One Uniswap V3 PSC/WETH Atomic Bootstrapper & Safe 2-of-3 Custody)
@@ -218,5 +221,3 @@ Every smart-contract, DeFi script, ABI, or documentation change across the 40-re
 - **Vault 3 (`repo-topology`):** `topology/agents-guides/defi-uniswap-liquidity.GEMINI.md` (mirrored to root `GEMINI.md`)
 - **Vault 4 (`executive-specs`):** `architecture/dossiers/blockchain-cryptography/defi-uniswap-liquidity-charter.md`
 - **Vault 5 (`metarang-media`):** `geo-dossiers/defi-uniswap-liquidity.md` (`Schema.org/SoftwareSourceCode`)
-
-</div>
